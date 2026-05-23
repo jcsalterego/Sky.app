@@ -46,12 +46,12 @@ class ViewController: NSViewController {
         NSLog("checkAppearance initSystemAppearanceValue = \(initSystemAppearanceValue)")
         if self.webView != nil {
             NSLog("checkAppearance setting local storage")
-            self.webView.evaluateJavaScript(
-                Scripts.localStorageSetItem(
-                    key: LocalStorageKeys.initSystemAppearance,
-                    value: initSystemAppearanceValue
-                )
-            )
+            // Chain updateColorScheme() so the title bar message sees the fresh localStorage.
+            let script = Scripts.localStorageSetItem(
+                key: LocalStorageKeys.initSystemAppearance,
+                value: initSystemAppearanceValue
+            ) + "\nif (typeof updateColorScheme === 'function') { updateColorScheme(); }"
+            self.webView.evaluateJavaScript(script)
         }
     }
 
@@ -477,7 +477,7 @@ class ViewController: NSViewController {
         case light
     }
 
-    func updateTitleBar(_ mode: WindowColorScheme, backgroundColor: String) {
+    func updateTitleBar(_ mode: WindowColorScheme, backgroundColor: String, colorMode: String? = nil) {
         if backgroundColor.starts(with:"rgb("),
             let range = backgroundColor.range(of: #"\((.*?)\)"#, options: .regularExpression)
         {
@@ -496,7 +496,10 @@ class ViewController: NSViewController {
                 )
             }
         }
-        if mode == .dark {
+        // Leave appearance unset for "system" so WKWebView's prefers-color-scheme follows macOS.
+        if colorMode == "system" {
+            self.webView.window!.appearance = nil
+        } else if mode == .dark {
             self.webView.window!.appearance = NSAppearance(named: .darkAqua)
         } else {
             self.webView.window!.appearance = NSAppearance(named: .aqua)
