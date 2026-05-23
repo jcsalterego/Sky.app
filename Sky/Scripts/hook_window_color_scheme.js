@@ -88,6 +88,7 @@ function updateColorSchemeWithBskyStorage(bskyStorage) {
         colorScheme: match.name,
         darkMode: match.darkMode,
         backgroundColor: match.backgroundColor,
+        colorMode: colorMode,
     });
     return true;
 }
@@ -106,6 +107,7 @@ function updateColorSchemeAuto() {
         colorScheme: match.name,
         darkMode: match.darkMode,
         backgroundColor: match.backgroundColor,
+        colorMode: "system",
     });
     return true;
 }

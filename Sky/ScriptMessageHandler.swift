@@ -50,12 +50,10 @@ class ScriptMessageHandler: NSObject, WKScriptMessageHandler {
                let darkMode = messageBody["darkMode"] as? Int,
                let backgroundColor = messageBody["backgroundColor"] as? String
             {
-                // NSLog("colorScheme: \(colorScheme), darkMode: \(darkMode), backgroundColor: \(backgroundColor)")
-                if darkMode == 1 {
-                    viewController.updateTitleBar(.dark, backgroundColor: backgroundColor)
-                } else {
-                    viewController.updateTitleBar(.light, backgroundColor: backgroundColor)
-                }
+                let colorMode = messageBody["colorMode"] as? String
+                // NSLog("colorScheme: \(colorScheme), darkMode: \(darkMode), backgroundColor: \(backgroundColor), colorMode: \(colorMode ?? "nil")")
+                let mode: ViewController.WindowColorScheme = darkMode == 1 ? .dark : .light
+                viewController.updateTitleBar(mode, backgroundColor: backgroundColor, colorMode: colorMode)
             }
         }
     }
