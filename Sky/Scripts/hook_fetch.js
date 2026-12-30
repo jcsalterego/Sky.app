@@ -1,97 +1,87 @@
 $INCLUDE("_filters.js");
 
 async function overrideGet(...args) {
-    let request = args[0];
-    let url = null;
-    if (request.constructor.name === "Request") {
-        url = request.url;
-    } else if (request.constructor.name === "URL") {
-        url = request.href;
-    } else if (request.constructor.name === "String") {
-        url = request;
-    } else {
-        console.warn("Unknown request type", request);
-        return window._fetch(...args);
-    }
+    const request = args[0];
+    const url = typeof request === "string" ? request : request?.url || request?.href;
+    // Network failures propagate to the caller. Never repeat a request because
+    // parsing, filtering, or the native bridge failed.
     const response = await window._fetch(...args);
-    const contentType = response.headers.get("Content-Type");
-    if (
-        contentType === null ||
-        contentType.match(/application\/json/) === null
-    ) {
+    if (typeof url !== "string") return response;
+
+    let endpoint;
+    try {
+        endpoint = new URL(url, window.location.href).pathname;
+    } catch (_) {
         return response;
     }
 
-    let responseData = await response.clone().json();
-    let responseStatus = response.status;
-    let responseText = response.statusText;
+    const notifications = endpoint === "/xrpc/app.bsky.notification.listNotifications";
+    const conversations = endpoint === "/xrpc/chat.bsky.convo.listConvos";
+    const orderPosts = url.indexOf("https://search.bsky.social/search/posts") === 0
+        && localStorage.getItem("featureOrderPosts") === "yes";
+    const hideReplies = endpoint === "/xrpc/app.bsky.feed.getTimeline"
+        && localStorage.getItem("featureHideHomeReplies") === "yes";
 
-    window.webkit.messageHandlers.fetch.postMessage({
-        url: url,
-        response: responseData,
-    });
+    // Most responses need no inspection. In particular, leave feeds, profiles,
+    // and search results untouched when their optional filters are disabled.
+    if (!notifications && !conversations && !orderPosts && !hideReplies) return response;
+    if (!/application\/json/i.test(response.headers.get("Content-Type") || "")) return response;
 
-    let altered = false;
-    let isSearch = url.indexOf("https://search.bsky.social/search/posts") === 0;
-    let featureOrderPosts = localStorage.getItem("featureOrderPosts") === "yes";
-    let featureHideHomeReplies = localStorage.getItem("featureHideHomeReplies") === "yes";
+    try {
+        // Keep the original readable if JSON parsing or filtering fails. Only
+        // the few endpoints above now incur response buffering and JSON parsing.
+        let data = await response.clone().json();
+        let badgeData;
+        if (notifications && Array.isArray(data?.notifications)) {
+            badgeData = {
+                notifications: data.notifications.map(notification => {
+                    const rootUri = notification.record?.reply?.root?.uri;
+                    return {
+                        uri: notification.uri,
+                        isRead: notification.isRead,
+                        ...(rootUri === undefined ? {} : {
+                            record: {reply: {root: {uri: rootUri}}},
+                        }),
+                    };
+                }),
+            };
+        } else if (conversations && Array.isArray(data?.convos)) {
+            badgeData = {convos: data.convos.map(convo => ({
+                id: convo.id,
+                unreadCount: convo.unreadCount,
+            }))};
+        }
+        if (badgeData) {
+            // Swift only needs badge fields, not post bodies, embeds, or members.
+            window.webkit.messageHandlers.fetch.postMessage({url, response: badgeData});
+        }
 
-    if (isSearch && featureOrderPosts) {
-        responseData.sort((post2, post1) =>
-            post1.post.createdAt < post2.post.createdAt ? -1 : 1
-        );
-        altered = true;
+        if (orderPosts) {
+            data.sort((post2, post1) =>
+                post1.post.createdAt < post2.post.createdAt ? -1 : 1
+            );
+        }
+        if (hideReplies) data = removeHomeReplies(data);
+        if (orderPosts || hideReplies) {
+            return new Response(JSON.stringify(data), {
+                status: response.status,
+                statusText: response.statusText,
+                headers: {"Content-Type": "application/json"},
+            });
+        }
+    } catch (_) {
+        // Avoid retaining response/request objects in Inspector's console and
+        // preserve the original response if optional integration fails.
     }
-
-    if (url.indexOf("/xrpc/app.bsky.feed.getTimeline") > 0 &&
-        featureHideHomeReplies
-    ) {
-        responseData = removeHomeReplies(responseData);
-        altered = true;
-    }
-
-    if (altered) {
-        let body = new Blob([JSON.stringify(responseData, null, 0)], {
-            type: "application/json",
-        });
-        let options = {
-            status: responseStatus,
-            statusText: responseText,
-        };
-        return new Response(body, options);
-    } else {
-        return response;
-    }
+    return response;
 }
 
 function hookFetch() {
-    if (window._fetch !== undefined) {
-        return;
-    }
-
-    window._fetch = window.fetch;
-    window.fetch = async function (...args) {
-        let request = args[0];
-        let url = request;
-        let method = "GET";
-        if (request?.constructor?.name === "Request") {
-            method = request.method || method;
-        }
-        if (args.length > 1 && args[1]?.method !== undefined) {
-            method = args[1].method;
-        }
-        method = method.toUpperCase();
-
-        try {
-            if (method === "GET") {
-                return await overrideGet(...args);
-            } else {
-                return window._fetch(...args);
-            }
-        } catch (error) {
-            console.error("fail", error, args);
-            return window._fetch(...args);
-        }
+    if (window._fetch !== undefined) return;
+    window._fetch = window.fetch.bind(window);
+    window.fetch = function (...args) {
+        const method = (args[1]?.method || args[0]?.method || "GET").toUpperCase();
+        return method === "GET" ? overrideGet(...args) : window._fetch(...args);
     };
 }
 
