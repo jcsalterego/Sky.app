@@ -17,6 +17,7 @@ async function overrideGet(...args) {
 
     const notifications = endpoint === "/xrpc/app.bsky.notification.listNotifications";
     const conversations = endpoint === "/xrpc/chat.bsky.convo.listConvos";
+    const unreadCounts = endpoint === "/xrpc/chat.bsky.convo.getUnreadCounts";
     const orderPosts = url.indexOf("https://search.bsky.social/search/posts") === 0
         && localStorage.getItem("featureOrderPosts") === "yes";
     const hideReplies = endpoint === "/xrpc/app.bsky.feed.getTimeline"
@@ -24,7 +25,7 @@ async function overrideGet(...args) {
 
     // Most responses need no inspection. In particular, leave feeds, profiles,
     // and search results untouched when their optional filters are disabled.
-    if (!notifications && !conversations && !orderPosts && !hideReplies) return response;
+    if (!notifications && !conversations && !unreadCounts && !orderPosts && !hideReplies) return response;
     if (!/application\/json/i.test(response.headers.get("Content-Type") || "")) return response;
 
     try {
@@ -32,7 +33,14 @@ async function overrideGet(...args) {
         // the few endpoints above now incur response buffering and JSON parsing.
         let data = await response.clone().json();
         let badgeData;
-        if (notifications && Array.isArray(data?.notifications)) {
+        if (unreadCounts && Number.isInteger(data?.unreadAcceptedConvos)
+            && Number.isInteger(data?.unreadRequestConvos)
+            && data.unreadAcceptedConvos >= 0 && data.unreadRequestConvos >= 0) {
+            badgeData = {
+                unreadAcceptedConvos: data.unreadAcceptedConvos,
+                unreadRequestConvos: data.unreadRequestConvos,
+            };
+        } else if (notifications && Array.isArray(data?.notifications)) {
             badgeData = {
                 notifications: data.notifications.map(notification => {
                     const rootUri = notification.record?.reply?.root?.uri;

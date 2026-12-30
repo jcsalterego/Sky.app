@@ -110,6 +110,15 @@ class ScriptMessageHandler: NSObject, WKScriptMessageHandler {
                 if urlString.contains("listNotifications") {
                     handleFetchListNotifications(response)
                 }
+                if urlString.contains("chat.bsky.convo.getUnreadCounts"),
+                   let accepted = response["unreadAcceptedConvos"] as? Int,
+                   let requests = response["unreadRequestConvos"] as? Int,
+                   accepted >= 0, requests >= 0,
+                   accepted <= Int.max - requests
+                {
+                    AppDelegate.shared.chatUnreadConversationCount = accepted + requests
+                    AppDelegate.shared.refreshBadge()
+                }
                 if urlString.contains("listConvos") {
                     handleFetchListConversations(response)
                 }

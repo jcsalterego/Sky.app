@@ -14,6 +14,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var lastBadgeCount = 0
     var notificationReadStatuses = [String:Int]()
     var convoUnreadCounts = [String:Int]()
+    // Prefer the server's complete unread-conversation total when available.
+    // listConvos is paginated and may only describe a subset of conversations.
+    var chatUnreadConversationCount: Int?
     var firstRun = true
 
     var mutedTermsHits = 0
@@ -111,6 +114,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func clearNotifCounts() {
         notificationReadStatuses.removeAll()
         convoUnreadCounts.removeAll()
+        chatUnreadConversationCount = nil
     }
 
     func setNotificationReadStatus(uri: String, isRead: Int) {
@@ -129,8 +133,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 totalBadgeCount += 1
             }
         }
-        for (_, unreadCount) in convoUnreadCounts {
-            totalBadgeCount += unreadCount
+        if let chatUnreadConversationCount = chatUnreadConversationCount {
+            totalBadgeCount += chatUnreadConversationCount
+        } else {
+            for (_, unreadCount) in convoUnreadCounts {
+                totalBadgeCount += unreadCount
+            }
         }
         if totalBadgeCount != lastBadgeCount {
             if totalBadgeCount == 0 {
