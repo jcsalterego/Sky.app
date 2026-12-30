@@ -13,6 +13,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     var lastBadgeCount = 0
     var notificationReadStatuses = [String:Int]()
+    var notificationIndexedAt = [String:Date]()
+    var notificationsSeenAt: Date?
+
+    private static let notificationDateFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+    private static let notificationDateFormatterWithoutFractions = ISO8601DateFormatter()
+
+    private static func notificationDate(_ value: String?) -> Date? {
+        guard let value = value else { return nil }
+        return notificationDateFormatter.date(from: value)
+            ?? notificationDateFormatterWithoutFractions.date(from: value)
+    }
     var convoUnreadCounts = [String:Int]()
     // Prefer the server's complete unread-conversation total when available.
     // listConvos is paginated and may only describe a subset of conversations.
@@ -113,12 +128,38 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func clearNotifCounts() {
         notificationReadStatuses.removeAll()
+        notificationIndexedAt.removeAll()
+        notificationsSeenAt = nil
         convoUnreadCounts.removeAll()
         chatUnreadConversationCount = nil
     }
 
-    func setNotificationReadStatus(uri: String, isRead: Int) {
-        notificationReadStatuses[uri] = isRead
+    func setNotificationReadStatus(uri: String, isRead: Int, indexedAt: String? = nil) {
+        let date = AppDelegate.notificationDate(indexedAt)
+        let alreadySeen = date.map { date in
+            notificationsSeenAt.map { date <= $0 } ?? false
+        } ?? false
+        if isRead != 0 || alreadySeen {
+            // Retain only unread entries, instead of accumulating read history.
+            notificationReadStatuses.removeValue(forKey: uri)
+            notificationIndexedAt.removeValue(forKey: uri)
+        } else {
+            notificationReadStatuses[uri] = 0
+            notificationIndexedAt[uri] = date
+        }
+    }
+
+    func markNotificationsSeen(through seenAt: String) {
+        guard let date = AppDelegate.notificationDate(seenAt) else { return }
+        if let previous = notificationsSeenAt, date <= previous { return }
+        notificationsSeenAt = date
+        let seenUris = notificationIndexedAt.compactMap { uri, indexedAt in
+            indexedAt <= date ? uri : nil
+        }
+        for uri in seenUris {
+            notificationReadStatuses.removeValue(forKey: uri)
+            notificationIndexedAt.removeValue(forKey: uri)
+        }
     }
 
     func setConvoUnreadCount(id: String, unreadCount: Int) {

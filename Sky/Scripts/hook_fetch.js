@@ -42,11 +42,13 @@ async function overrideGet(...args) {
             };
         } else if (notifications && Array.isArray(data?.notifications)) {
             badgeData = {
+                ...(typeof data.seenAt === "string" ? {seenAt: data.seenAt} : {}),
                 notifications: data.notifications.map(notification => {
                     const rootUri = notification.record?.reply?.root?.uri;
                     return {
                         uri: notification.uri,
                         isRead: notification.isRead,
+                        ...(typeof notification.indexedAt === "string" ? {indexedAt: notification.indexedAt} : {}),
                         ...(rootUri === undefined ? {} : {
                             record: {reply: {root: {uri: rootUri}}},
                         }),
@@ -84,12 +86,48 @@ async function overrideGet(...args) {
     return response;
 }
 
+// updateSeen returns an empty body. Bridge its request timestamp only after
+// the server accepts it, without inspecting or buffering the response body.
+async function overrideUpdateSeen(url, ...args) {
+    let payload = Promise.resolve(null);
+    try {
+        const body = args[1]?.body;
+        if (typeof body === "string") {
+            payload = Promise.resolve(JSON.parse(body));
+        } else if (body === undefined && typeof args[0]?.clone === "function") {
+            // Clone before fetch consumes a Request's body. Only this small,
+            // explicitly selected endpoint gets its request body inspected.
+            payload = args[0].clone().json().catch(() => null);
+        }
+    } catch (_) { /* An invalid optional payload must not block the request. */ }
+    const response = await window._fetch(...args);
+    if (response.ok) {
+        const data = await payload;
+        if (typeof data?.seenAt === "string" && Number.isFinite(Date.parse(data.seenAt))) {
+            try {
+                window.webkit.messageHandlers.fetch.postMessage({url, response: {seenAt: data.seenAt}});
+            } catch (_) { /* Preserve the successful response if the bridge fails. */ }
+        }
+    }
+    return response;
+}
+
 function hookFetch() {
     if (window._fetch !== undefined) return;
     window._fetch = window.fetch.bind(window);
     window.fetch = function (...args) {
         const method = (args[1]?.method || args[0]?.method || "GET").toUpperCase();
-        return method === "GET" ? overrideGet(...args) : window._fetch(...args);
+        if (method === "GET") return overrideGet(...args);
+        if (method === "POST") {
+            const request = args[0];
+            const url = typeof request === "string" ? request : request?.url || request?.href;
+            try {
+                if (new URL(url, window.location.href).pathname === "/xrpc/app.bsky.notification.updateSeen") {
+                    return overrideUpdateSeen(url, ...args);
+                }
+            } catch (_) { /* Let fetch handle invalid URLs. */ }
+        }
+        return window._fetch(...args);
     };
 }
 

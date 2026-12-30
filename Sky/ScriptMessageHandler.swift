@@ -62,6 +62,9 @@ class ScriptMessageHandler: NSObject, WKScriptMessageHandler {
 
     func handleFetchListNotifications(_ doc : NSDictionary) {
         if let notificationsList = doc["notifications"] as? [NSDictionary] {
+            if let seenAt = doc["seenAt"] as? String {
+                AppDelegate.shared.markNotificationsSeen(through: seenAt)
+            }
             var mutedThreadUris: [String] = []
             if notificationsList.count > 0 {
                 mutedThreadUris = AppDelegate.shared.getMutedThreadUris()
@@ -79,7 +82,9 @@ class ScriptMessageHandler: NSObject, WKScriptMessageHandler {
                 if let isRead = notification["isRead"] as? Int,
                    let uri = notification["uri"] as? String
                 {
-                    AppDelegate.shared.setNotificationReadStatus(uri: uri, isRead: isRead)
+                    AppDelegate.shared.setNotificationReadStatus(
+                        uri: uri, isRead: isRead, indexedAt: notification["indexedAt"] as? String
+                    )
                 }
             }
             AppDelegate.shared.refreshBadge()
@@ -107,6 +112,12 @@ class ScriptMessageHandler: NSObject, WKScriptMessageHandler {
             if let urlString = messageBody["url"] as? String,
                let response = messageBody["response"] as? NSDictionary
             {
+                if urlString.contains("app.bsky.notification.updateSeen"),
+                   let seenAt = response["seenAt"] as? String
+                {
+                    AppDelegate.shared.markNotificationsSeen(through: seenAt)
+                    AppDelegate.shared.refreshBadge()
+                }
                 if urlString.contains("listNotifications") {
                     handleFetchListNotifications(response)
                 }
