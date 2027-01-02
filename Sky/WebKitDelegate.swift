@@ -45,6 +45,7 @@ class DownloadableWKWebView: WKWebView {
 class WebKitDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKDownloadDelegate {
     weak var webView: WKWebView?
     var contextMenuImageURL: URL?
+    private var downloadDestinations: [ObjectIdentifier: URL] = [:]
 
     func userContentController(
         _ userContentController: WKUserContentController,
@@ -100,15 +101,27 @@ class WebKitDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
             suffix += 1
         }
 
+        downloadDestinations[ObjectIdentifier(download)] = destination
         NSLog("Saving image download to: %@", destination.path)
         completionHandler(destination)
     }
 
     func downloadDidFinish(_ download: WKDownload) {
-        NSLog("Image download finished")
+        guard let destination = downloadDestinations.removeValue(forKey: ObjectIdentifier(download)) else {
+            NSLog("Image download finished without a recorded destination")
+            return
+        }
+
+        let downloadedFilePath = destination.resolvingSymlinksInPath().path
+        DistributedNotificationCenter.default().post(
+            name: Notification.Name("com.apple.DownloadFileFinished"),
+            object: downloadedFilePath
+        )
+        NSLog("Image download finished: %@", downloadedFilePath)
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        downloadDestinations.removeValue(forKey: ObjectIdentifier(download))
         NSLog("Image download failed: %@", error.localizedDescription)
     }
 
