@@ -3,6 +3,14 @@
   <channel>
     <title>Sky</title>
     <item>
+      <title>0.5.5</title>
+      <pubDate>Sat, 02 Jan 2027 09:25:59 -0600</pubDate>
+      <sparkle:version>0.5.5</sparkle:version>
+      <sparkle:shortVersionString>0.5.5</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/jcsalterego/Sky.app/releases/download/0.5.5/Sky.0.5.5.dmg" length="3047939" type="application/octet-stream" sparkle:edSignature="T5cGA7SW0kS869MfQVJKPSEvfd+QNBPW5mHA7sXKXdKpw6C7Ksmo0HHiNpBhECoaFZiZc5DsKB6Ev21BBbrODg==" />
+    </item>
+    <item>
       <title>0.5.4</title>
       <pubDate>Wed, 30 Dec 2026 20:14:57 -0600</pubDate>
       <sparkle:version>0.5.4</sparkle:version>
