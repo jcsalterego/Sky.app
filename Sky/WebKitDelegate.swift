@@ -112,6 +112,10 @@ class WebKitDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
         NSLog("Image download failed: %@", error.localizedDescription)
     }
 
+    private func isBlueskyCDNImage(_ url: URL) -> Bool {
+        url.host == "cdn.bsky.app" && url.path.hasPrefix("/img/")
+    }
+
     // Handle opening links in a new window
     func webView(
         _ webView: WKWebView,
@@ -126,8 +130,14 @@ class WebKitDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
         }
 
         if navigationAction.navigationType == WKNavigationType.linkActivated {
-            decisionHandler(WKNavigationActionPolicy.cancel)
             let requestURL = navigationAction.request.url!
+            if isBlueskyCDNImage(requestURL) {
+                decisionHandler(.cancel)
+                downloadImage(from: requestURL)
+                return
+            }
+
+            decisionHandler(WKNavigationActionPolicy.cancel)
             let appViewHost = AppDelegate.shared.getAppViewHost()
             let host = requestURL.host!
             if host == appViewHost {
@@ -187,6 +197,12 @@ class WebKitDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMess
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures) -> WKWebView?
     {
+        if let requestURL = navigationAction.request.url,
+           isBlueskyCDNImage(requestURL) {
+            downloadImage(from: requestURL)
+            return nil
+        }
+
         // open link in new window
         // open image in new window
         NSWorkspace.shared.open(navigationAction.request.url!)
