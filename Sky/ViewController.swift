@@ -66,6 +66,27 @@ class ViewController: NSViewController {
         webKitDelegate = WebKitDelegate()
         let webConfiguration = WKWebViewConfiguration()
         let userContentController = WKUserContentController()
+        userContentController.add(webKitDelegate, name: "imageContextMenu")
+        userContentController.addUserScript(WKUserScript(
+            source: """
+                document.addEventListener('contextmenu', event => {
+                    const target = event.target instanceof Element
+                        ? event.target
+                        : event.target?.parentElement;
+                    const image = target?.closest('img');
+                    const details = {
+                        tag: target?.tagName || '<unknown>',
+                        imageURL: image?.currentSrc || image?.src || '',
+                        backgroundImage: target
+                            ? getComputedStyle(target).backgroundImage
+                            : ''
+                    };
+                    window.webkit.messageHandlers.imageContextMenu.postMessage(details);
+                }, true);
+                """,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: false
+        ))
         let scriptMessageHandler = ScriptMessageHandler()
         scriptMessageHandler.viewController = self
         for name in scriptMessageHandler.nameFns.keys {
@@ -119,7 +140,9 @@ class ViewController: NSViewController {
         userContentController.addUserScript(setZoomFactorWkUserScript!)
 
         webConfiguration.userContentController = userContentController
-        webView = WKWebView(frame: .zero, configuration: webConfiguration)
+        webView = DownloadableWKWebView(frame: .zero, configuration: webConfiguration)
+        (webView as? DownloadableWKWebView)?.imageDownloadDelegate = webKitDelegate
+        webKitDelegate.webView = webView
         webView.allowsBackForwardNavigationGestures = true
         webView.navigationDelegate = webKitDelegate
         webView.uiDelegate = webKitDelegate

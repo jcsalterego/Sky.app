@@ -6,7 +6,111 @@
 import Foundation
 import WebKit
 
-class WebKitDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
+class DownloadableWKWebView: WKWebView {
+    weak var imageDownloadDelegate: WebKitDelegate?
+
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+
+        guard let imageURL = imageDownloadDelegate?.contextMenuImageURL else {
+            return
+        }
+
+        if let downloadItem = menu.items.first(where: { $0.title == "Download Image" }) {
+            downloadItem.target = self
+            downloadItem.action = #selector(downloadImageFromContextMenu(_:))
+            downloadItem.representedObject = imageURL
+            return
+        }
+
+        let downloadItem = NSMenuItem(
+            title: "Download Image",
+            action: #selector(downloadImageFromContextMenu(_:)),
+            keyEquivalent: ""
+        )
+        downloadItem.target = self
+        downloadItem.representedObject = imageURL
+        menu.addItem(.separator())
+        menu.addItem(downloadItem)
+    }
+
+    @objc private func downloadImageFromContextMenu(_ sender: NSMenuItem) {
+        guard let imageURL = sender.representedObject as? URL else {
+            return
+        }
+        imageDownloadDelegate?.downloadImage(from: imageURL)
+    }
+}
+
+class WebKitDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKDownloadDelegate {
+    weak var webView: WKWebView?
+    var contextMenuImageURL: URL?
+
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage
+    ) {
+        guard message.name == "imageContextMenu",
+              let details = message.body as? [String: Any] else {
+            return
+        }
+        NSLog("WKWebView context menu target: %@", details as NSDictionary)
+        if let imageURLString = details["imageURL"] as? String,
+           !imageURLString.isEmpty {
+            contextMenuImageURL = URL(string: imageURLString)
+        } else {
+            contextMenuImageURL = nil
+        }
+    }
+
+    func downloadImage(from url: URL) {
+        guard #available(macOS 11.3, *), let webView else {
+            NSLog("Cannot download image with this macOS version: %@", url.absoluteString)
+            return
+        }
+
+        NSLog("Starting image download: %@", url.absoluteString)
+        webView.startDownload(using: URLRequest(url: url)) { download in
+            download.delegate = self
+        }
+    }
+
+    func download(
+        _ download: WKDownload,
+        decideDestinationUsing response: URLResponse,
+        suggestedFilename: String,
+        completionHandler: @escaping (URL?) -> Void
+    ) {
+        let downloadsDirectory = FileManager.default.urls(
+            for: .downloadsDirectory,
+            in: .userDomainMask
+        ).first!
+        let safeSuggestedFilename = URL(fileURLWithPath: suggestedFilename).lastPathComponent
+        let filename = safeSuggestedFilename.isEmpty ? "image" : safeSuggestedFilename
+        let filenameWithoutExtension = (filename as NSString).deletingPathExtension
+        let fileExtension = (filename as NSString).pathExtension
+
+        var destination = downloadsDirectory.appendingPathComponent(filename)
+        var suffix = 2
+        while FileManager.default.fileExists(atPath: destination.path) {
+            let candidateName = fileExtension.isEmpty
+                ? "\(filenameWithoutExtension) \(suffix)"
+                : "\(filenameWithoutExtension) \(suffix).\(fileExtension)"
+            destination = downloadsDirectory.appendingPathComponent(candidateName)
+            suffix += 1
+        }
+
+        NSLog("Saving image download to: %@", destination.path)
+        completionHandler(destination)
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        NSLog("Image download finished")
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        NSLog("Image download failed: %@", error.localizedDescription)
+    }
 
     // Handle opening links in a new window
     func webView(
@@ -14,6 +118,13 @@ class WebKitDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
         decidePolicyFor navigationAction: WKNavigationAction,
         decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
     ) {
+        if #available(macOS 11.0, *), navigationAction.shouldPerformDownload {
+            NSLog(
+                "WKWebView download requested: %@",
+                navigationAction.request.url?.absoluteString ?? "<no URL>"
+            )
+        }
+
         if navigationAction.navigationType == WKNavigationType.linkActivated {
             decisionHandler(WKNavigationActionPolicy.cancel)
             let requestURL = navigationAction.request.url!
